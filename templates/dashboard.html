@@ -1,0 +1,606 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+
+<title>Real-Time Crime Prediction Dashboard </title>
+
+<link rel="stylesheet"
+href="https://unpkg.com/leaflet/dist/leaflet.css"/>
+
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.heat/dist/leaflet-heat.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+
+body{
+font-family:'Segoe UI',sans-serif;
+margin:0;
+background:linear-gradient(135deg,#1f4037,#99f2c8);
+color:#333;
+}
+
+.header{
+background:#0f2027;
+color:white;
+padding:20px;
+box-shadow:0 4px 10px rgba(0,0,0,0.3);
+}
+
+.header-inner{
+display:flex;
+justify-content:space-between;
+align-items:center;
+max-width:1200px;
+margin:auto;
+font-size:26px;
+font-weight:bold;
+}
+
+#clock{
+font-size:18px;
+font-weight:normal;
+}
+
+.container{
+padding:25px;
+}
+
+.kpi-container{
+display:flex;
+justify-content:space-around;
+margin-bottom:25px;
+flex-wrap:wrap;
+gap:20px;
+}
+
+.kpi-box{
+flex:1;
+min-width:220px;
+background:white;
+padding:25px;
+border-radius:12px;
+text-align:center;
+box-shadow:0 6px 15px rgba(0,0,0,0.2);
+}
+
+.kpi-box p{
+font-size:28px;
+font-weight:bold;
+color:#ff4b2b;
+}
+
+#map{
+height:500px;
+border-radius:12px;
+box-shadow:0 6px 20px rgba(0,0,0,0.3);
+margin-bottom:30px;
+}
+
+.alert-box{
+background:#fff3cd;
+border-left:6px solid #ff9800;
+padding:15px;
+border-radius:8px;
+font-size:18px;
+font-weight:bold;
+margin-bottom:20px;
+animation: alertBlink 2s infinite;
+}
+
+@keyframes alertBlink{
+0%{background:#fff3cd;}
+50%{background:#ffb3b3;}
+100%{background:#fff3cd;}
+}
+
+.prediction-box{
+background:white;
+padding:15px;
+border-radius:8px;
+font-size:20px;
+font-weight:bold;
+margin-bottom:20px;
+}
+
+.chart-container{
+display:grid;
+grid-template-columns:1fr 1fr;
+gap:30px;
+}
+
+.chart-box{
+background:white;
+padding:20px;
+border-radius:12px;
+box-shadow:0 6px 15px rgba(0,0,0,0.2);
+}
+
+canvas{
+width:100% !important;
+height:280px !important;
+}
+
+.leaflet-control-attribution{
+display:none !important;
+}
+
+.leaflet-control-zoom a{
+background:#0f2027;
+color:white;
+border:none;
+}
+
+</style>
+
+</head>
+
+<body>
+
+<div class="header">
+<div class="header-inner">
+<div>Real-Time Crime Prediction Dashboard 🚓</div>
+<div id="clock">Loading...</div>
+</div>
+</div>
+
+<div class="container">
+
+<div class="kpi-container">
+
+<div class="kpi-box">
+<h3>Total Crimes</h3>
+<p id="totalCrimes">0</p>
+</div>
+
+<div class="kpi-box">
+<h3>High Risk Areas</h3>
+<p id="highRisk">0</p>
+</div>
+
+<div class="kpi-box">
+<h3>Peak Crime Hour</h3>
+<p id="peakHour">0</p>
+</div>
+
+</div>
+
+<div id="map"></div>
+
+<div class="alert-box" id="alertBox">
+Loading alerts...
+</div>
+
+<div class="prediction-box" id="predictionBox">
+Loading prediction...
+</div>
+
+<div class="prediction-box" id="patrolBox">
+Loading patrol recommendations...
+</div>
+
+<div class="prediction-box">
+<b>Live Crime Feed</b>
+<ul id="crimeFeed" style="margin-top:10px;font-size:16px"></ul>
+</div>
+
+<div class="chart-container">
+
+<div class="chart-box">
+<h3>Crime Risk Forecast (Next 24 Hours)</h3>
+<canvas id="forecastChart"></canvas>
+</div>
+
+<div class="chart-box">
+<h3>Crime Statistics</h3>
+<canvas id="crimeChart"></canvas>
+</div>
+
+<div class="chart-box">
+<h3>Top Crime Types</h3>
+<canvas id="crimePie"></canvas>
+</div>
+
+<div class="chart-box">
+<h3>Crime Trend by Hour</h3>
+<canvas id="crimeTrend"></canvas>
+</div>
+
+<div class="chart-box">
+<h3>Crime by Day of Week</h3>
+<canvas id="crimeDay"></canvas>
+</div>
+
+</div>
+
+</div>
+
+<script>
+
+function updateClock(){
+
+let now=new Date()
+
+let d=String(now.getDate()).padStart(2,'0')
+let m=String(now.getMonth()+1).padStart(2,'0')
+let y=now.getFullYear()
+
+let h=String(now.getHours()).padStart(2,'0')
+let min=String(now.getMinutes()).padStart(2,'0')
+let s=String(now.getSeconds()).padStart(2,'0')
+
+document.getElementById("clock").innerHTML=d+"-"+m+"-"+y+" | "+h+":"+min+":"+s
+
+}
+
+setInterval(updateClock,1000)
+updateClock()
+
+
+function animateCounter(id,target){
+
+let element=document.getElementById(id)
+let count=0
+
+let step=Math.ceil(target/50)
+
+let interval=setInterval(function(){
+
+count+=step
+
+if(count>=target){
+count=target
+clearInterval(interval)
+}
+
+element.innerHTML=count
+
+},30)
+
+}
+
+
+var map=L.map('map').setView([41.8781,-87.6298],11)
+
+var hotspotLayer = L.layerGroup().addTo(map)
+var heatmapLayer = L.layerGroup().addTo(map)
+var crimeLayer = L.layerGroup().addTo(map)
+
+L.tileLayer(
+'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png'
+).addTo(map)
+
+
+/* ---------------- POLICE PATROL ---------------- */
+
+var patrolPoints=[]
+var patrolIndex=0
+
+var policeIcon=L.icon({
+iconUrl:"https://cdn-icons-png.flaticon.com/128/1048/1048343.png",
+iconSize:[40,40],
+iconAnchor:[20,20]
+})
+
+var patrol=L.marker([41.8781,-87.6298],{icon:policeIcon}).addTo(map)
+
+var patrolLine = null;
+
+function movePatrol(){
+
+if(patrolPoints.length===0) return
+
+let point = patrolPoints[patrolIndex]
+
+patrol.setLatLng(point)
+
+if(patrolLine){
+map.removeLayer(patrolLine)
+}
+
+patrolLine = L.polyline(
+[
+patrol.getLatLng(),
+point
+],
+{color:"blue",weight:3,dashArray:"6,6"}
+).addTo(map)
+
+patrolIndex++
+
+if(patrolIndex>=patrolPoints.length){
+patrolIndex=0
+}
+
+}
+
+setInterval(movePatrol,4000)
+
+/* ------------------------------------------------ */
+
+
+fetch('/kpi_metrics')
+.then(res=>res.json())
+.then(data=>{
+
+animateCounter("totalCrimes",data.total_crimes)
+animateCounter("highRisk",data.high_risk_areas)
+
+let peak=data.peak_hour
+
+if(!peak || peak==="NaN" || peak==="undefined"){
+peak="00:00"
+}
+
+document.getElementById("peakHour").innerHTML=peak
+
+})
+
+
+fetch('/crime_alert')
+.then(res=>res.json())
+.then(data=>{
+document.getElementById("alertBox").innerHTML=data.alert
+})
+
+
+fetch('/predict_future')
+.then(res=>res.json())
+.then(data=>{
+document.getElementById("predictionBox").innerHTML=
+"Predicted Crime Risk for Next Hour: "+data.risk+
+" ("+data.confidence+"% confidence)"
+})
+
+
+fetch('/patrol_zones')
+.then(res=>res.json())
+.then(data=>{
+document.getElementById("patrolBox").innerHTML=
+"🚓 Patrol Recommendation: Deploy officers in "+data.zones+" high-risk zones."
+})
+
+
+/* ---------------- HOTSPOTS ---------------- */
+
+fetch('/hotspots')
+.then(res=>res.json())
+.then(data=>{
+
+let heatPoints=[]
+
+data.forEach(point=>{
+
+patrolPoints.push([point.lat,point.lon])
+
+heatPoints.push([point.lat,point.lon,point.count])
+
+let circle = L.circle(
+[point.lat,point.lon],
+{
+color:point.color,
+fillColor:point.color,
+fillOpacity:0.6,
+radius:point.radius,
+weight:2
+}
+).addTo(hotspotLayer)
+
+circle.bindPopup("Crime Count: "+point.count)
+
+/* Pulsing effect */
+
+let grow = true
+
+setInterval(function(){
+
+if(grow){
+circle.setRadius(point.radius + 200)
+}else{
+circle.setRadius(point.radius)
+}
+
+grow = !grow
+
+},1200)
+
+})
+
+L.heatLayer(heatPoints,{radius:25,blur:15,maxZoom:17}).addTo(heatmapLayer)
+
+})
+
+/* ------------------------------------------------ */
+
+
+map.on('click',function(e){
+
+let lat=e.latlng.lat
+let lon=e.latlng.lng
+
+fetch('/predict_location',{
+method:'POST',
+headers:{'Content-Type':'application/json'},
+body:JSON.stringify({lat:lat,lon:lon})
+})
+.then(res=>res.json())
+.then(data=>{
+
+let popup=L.popup({
+autoClose:true,
+closeOnClick:true
+})
+.setLatLng([lat,lon])
+.setContent(
+"<b>Crime Risk:</b> "+data.risk+
+"<br><b>Nearby Crimes:</b> "+data.nearby_crimes
+)
+
+popup.openOn(map)
+
+})
+
+})
+
+
+fetch('/crime_stats')
+.then(res=>res.json())
+.then(data=>{
+new Chart(document.getElementById("crimeChart"),{
+type:'bar',
+data:{labels:data.labels,datasets:[{data:data.values,backgroundColor:"#ff4b2b"}]},
+options:{plugins:{legend:{display:false}}}
+})
+})
+
+
+fetch('/top_crimes')
+.then(res=>res.json())
+.then(data=>{
+new Chart(document.getElementById("crimePie"),{
+type:'pie',
+data:{labels:data.labels,datasets:[{data:data.values}]}
+})
+})
+
+
+fetch('/crime_trend')
+.then(res=>res.json())
+.then(data=>{
+
+const ctx=document.getElementById("crimeTrend")
+
+new Chart(ctx,{
+type:'line',
+data:{
+labels:data.labels,
+datasets:[{
+label:"Crime Count",
+data:data.values,
+borderColor:"blue",
+backgroundColor:"rgba(0,0,255,0.1)",
+fill:true,
+tension:0.3
+}]
+},
+options:{plugins:{legend:{display:false}}}
+})
+
+})
+
+
+fetch('/crime_by_day')
+.then(res=>res.json())
+.then(data=>{
+new Chart(document.getElementById("crimeDay"),{
+type:'bar',
+data:{labels:data.labels,datasets:[{data:data.values,backgroundColor:"orange"}]},
+options:{plugins:{legend:{display:false}}}
+})
+})
+
+
+function updateCrimeFeed(){
+
+fetch('/live_crimes')
+.then(res=>res.json())
+.then(data=>{
+
+let feed=document.getElementById("crimeFeed")
+feed.innerHTML=""
+
+data.forEach(c=>{
+
+let item=document.createElement("li")
+
+item.innerHTML=
+"🚨 "+c.type+
+" reported near location ("+
+c.lat.toFixed(3)+","+c.lon.toFixed(3)+")"
+
+feed.appendChild(item)
+
+L.marker([c.lat,c.lon])
+.addTo(crimeLayer)
+.bindPopup("Crime: "+c.type)
+
+})
+
+})
+
+}
+
+updateCrimeFeed()
+setInterval(updateCrimeFeed,15000)
+
+
+fetch('/forecast_24h')
+.then(res=>res.json())
+.then(data=>{
+
+new Chart(document.getElementById("forecastChart"),{
+
+type:'line',
+
+data:{
+labels:data.labels,
+datasets:[{
+data:data.values,
+borderColor:"red",
+fill:true
+}]
+},
+
+options:{
+plugins:{legend:{display:false}},
+scales:{
+y:{
+beginAtZero:true,
+max:100
+}
+}
+}
+
+})
+
+})
+
+
+/* -------- MAP LEGEND -------- */
+
+var legend=L.control({position:'bottomright'})
+
+legend.onAdd=function(map){
+
+var div=L.DomUtil.create('div','info legend')
+
+div.style.background="white"
+div.style.padding="12px"
+div.style.borderRadius="8px"
+div.style.boxShadow="0 0 10px rgba(0,0,0,0.3)"
+div.style.fontSize="14px"
+
+div.innerHTML=
+"<b>Crime Risk Legend</b><br><br>"+
+"<span style='display:inline-block;width:12px;height:12px;background:red;border-radius:50%;margin-right:6px'></span> High Risk Area<br>"+
+"<span style='display:inline-block;width:12px;height:12px;background:yellow;border-radius:50%;margin-right:6px'></span> Medium Risk Area<br>"+
+"<img src='https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png' width='14' style='margin-right:6px'> Live Crime Event"
+
+return div
+}
+
+legend.addTo(map)
+
+var overlays = {
+"Crime Hotspots": hotspotLayer,
+"Crime Heatmap": heatmapLayer,
+"Live Crime Events": crimeLayer
+}
+
+L.control.layers(null, overlays).addTo(map)
+
+</script>
+
+</body>
+</html>
